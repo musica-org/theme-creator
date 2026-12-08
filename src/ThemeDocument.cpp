@@ -12,6 +12,8 @@
 #include <QRegularExpression>
 #include <QSaveFile>
 
+#include <cmath>
+
 namespace {
 
 const QString kDarkFile = QStringLiteral(":/qt/qml/Musica/ui/themes/dark.json");
@@ -31,6 +33,41 @@ QJsonObject readJson(const QString &file)
     if (!f.open(QIODevice::ReadOnly))
         return {};
     return QJsonDocument::fromJson(f.readAll()).object();
+}
+
+// Colours Musica draws on top of each other, and the contrast each needs
+// (WCAG 2: 4.5 for text, 3 for icons, bars and other shapes).
+struct Pair
+{
+    const char *front;
+    const char *back;
+    double needed;
+};
+const Pair kPairs[] = {
+    {"textPrimary", "background", 4.5},   {"textPrimary", "surface", 4.5},
+    {"textPrimary", "surfaceHigh", 4.5},  {"textSecondary", "background", 4.5},
+    {"textSecondary", "surface", 4.5},    {"textOnAccent", "accent", 4.5},
+    {"fieldText", "field", 4.5},          {"errorText", "background", 4.5},
+    {"fieldPlaceholder", "field", 3},     {"icon", "background", 3},
+    {"icon", "surface", 3},               {"iconWindow", "surface", 3},
+    {"iconActive", "surface", 3},         {"fieldIcon", "field", 3},
+    {"checkmark", "checkbox", 3},         {"accent", "background", 3},
+    {"accent", "surface", 3},             {"error", "background", 3},
+};
+
+double luminance(const QColor &c)
+{
+    const auto channel = [](double v) { return v <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4); };
+    return 0.2126 * channel(c.redF()) + 0.7152 * channel(c.greenF()) + 0.0722 * channel(c.blueF());
+}
+
+// `front` over `back` (see-through colours blended in), as an opaque colour.
+QColor over(const QColor &front, const QColor &back)
+{
+    const double a = front.alphaF();
+    return QColor::fromRgbF(float(front.redF() * a + back.redF() * (1 - a)),
+                            float(front.greenF() * a + back.greenF() * (1 - a)),
+                            float(front.blueF() * a + back.blueF() * (1 - a)));
 }
 
 } // namespace
@@ -127,6 +164,35 @@ QVariantMap ThemeDocument::values() const
             values.insert(it.key(), v);
     }
     return values;
+}
+
+QVariantMap ThemeDocument::contrast() const
+{
+    const QVariantMap v = values();
+    const QColor window = v.value(QStringLiteral("background")).value<QColor>();
+    QVariantMap out;
+    for (const Pair &p : kPairs) {
+        const QString front = QString::fromLatin1(p.front), back = QString::fromLatin1(p.back);
+        if (!m_changes.contains(front) && !m_changes.contains(back))
+            continue; // the base theme's own choice: not this theme's problem
+        const QColor b = over(v.value(back).value<QColor>(), window);
+        const QColor f = over(v.value(front).value<QColor>(), b);
+        const double l1 = luminance(f), l2 = luminance(b);
+        const double ratio = (std::max(l1, l2) + 0.05) / (std::min(l1, l2) + 0.05);
+        if (ratio >= p.needed)
+            continue;
+        // Listed under the colours this theme changed.
+        for (const auto &[key, against] : {std::pair{front, back}, std::pair{back, front}}) {
+            if (!m_changes.contains(key))
+                continue;
+            QVariantList list = out.value(key).toList();
+            list.append(QVariantMap{{QStringLiteral("against"), against},
+                                    {QStringLiteral("ratio"), std::floor(ratio * 10) / 10},
+                                    {QStringLiteral("needed"), p.needed}});
+            out.insert(key, list);
+        }
+    }
+    return out;
 }
 
 QVariant ThemeDocument::toValue(const QString &key, const QJsonValue &value) const

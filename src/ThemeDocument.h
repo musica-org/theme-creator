@@ -33,6 +33,11 @@ class ThemeDocument : public QObject
     /// The keys Musica's dark theme defines, by section, in its order:
     /// [{ name: "colors", keys: [...] }, …].
     Q_PROPERTY(QVariantList sections READ sections CONSTANT)
+    /// Colours that are hard to tell apart where Musica draws one on the
+    /// other: colour key → [{ against, ratio, needed }] (WCAG contrast; 4.5
+    /// for text, 3 for icons and bars). Only colours this theme changes are
+    /// listed, so a copy of a built-in theme starts with no warnings.
+    Q_PROPERTY(QVariantMap contrast READ contrast NOTIFY changed)
 
 public:
     explicit ThemeDocument(Themes *themes, QObject *parent = nullptr);
@@ -50,6 +55,7 @@ public:
     QVariantMap values() const;
     QStringList changedKeys() const { return m_changes.keys(); }
     QVariantList sections() const { return m_sections; }
+    QVariantMap contrast() const;
 
     /// Starts a new, unsaved theme extending `baseId` (a theme id from
     /// Themes.themes: "dark", "user/mine", …).
