@@ -84,11 +84,13 @@ Decisions:
 
 ## Order of work
 Each step ends with something usable and committed:
-1. **Plumbing**: the build with the submodule, sharing code with Musica;
+1. *(done)* **Plumbing**: the build with the submodule, sharing code with Musica;
    open a theme, change a value, save only the changes; Musica reapplies a
    theme whose file changed.
-2. **About and colours**, with the colour picker, contrast warnings and the
-   preview (second engine, sample screens).
+2. *(done)* **About and colours**, with the colour picker, contrast warnings
+   (on the colours the theme changes) and the preview (second engine, sample
+   screens); the editor keeps a built-in theme, so no theme can make it
+   unreadable.
 3. **Font, icons, shapes, effects and motion**; folder themes.
 4. **Advanced**: `details.json`, the searchable list.
 5. **Undo/redo, checks, packaging** (a Windows zip from CI and a Linux
