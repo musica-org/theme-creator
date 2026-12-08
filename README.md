@@ -10,7 +10,7 @@ Musica is a git submodule, so clone with it:
 git clone --recurse-submodules https://github.com/musica-org/theme-creator.git
 ```
 
-Then, with Qt 6.5 or newer (Quick and Svg), CMake and Ninja:
+Then, with Qt 6.5 or newer (Quick, Svg and Widgets), CMake and Ninja:
 
 ```sh
 cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
