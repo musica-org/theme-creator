@@ -10,7 +10,10 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
+#include <QDirIterator>
+#include <QFontDatabase>
 #include <QSaveFile>
+#include <QSvgRenderer>
 
 #include <cmath>
 
@@ -19,6 +22,17 @@ namespace {
 const QString kDarkFile = QStringLiteral(":/qt/qml/Musica/ui/themes/dark.json");
 const QString kUserPrefix = QStringLiteral("user/");
 const QString kDetails = QStringLiteral("details");
+const QString kFontFile = QStringLiteral("fontFile");
+const QString kFontFamily = QStringLiteral("fontFamily");
+const QString kIconDir = QStringLiteral(":/qt/qml/Musica/ui/assets/icons");
+const QString kFolderFile = QStringLiteral("theme.json"); // a folder theme's file
+
+// Copies `from` over `to`.
+bool replaceFile(const QString &from, const QString &to)
+{
+    QFile::remove(to);
+    return QFile::copy(from, to);
+}
 
 // A value as JSON text ("#ff8800" with its quotes, 12, true).
 QByteArray jsonText(const QJsonValue &value)
@@ -74,6 +88,7 @@ QColor over(const QColor &front, const QColor &back)
 
 ThemeDocument::ThemeDocument(Themes *themes, QObject *parent) : QObject(parent), m_themes(themes)
 {
+    connect(this, &ThemeDocument::changed, this, [this] { ++m_revision; }); // first, before QML reads it
     m_defaults = m_themes->valuesOf(QStringLiteral("dark"));
 
     // dark.json's sections and keys in the order they're written (QJsonObject
@@ -163,7 +178,144 @@ QVariantMap ThemeDocument::values() const
         if (v.isValid())
             values.insert(it.key(), v);
     }
+    // The theme's own font, from the staging folder until it's saved.
+    if (m_changes.contains(kFontFile))
+        values.insert(kFontFile, m_stage.filePath(m_changes.value(kFontFile).toString()));
+    // A font file is the theme's font unless a family is chosen, as in Musica.
+    const QString file = values.value(kFontFile).toString();
+    if (!file.isEmpty() && !m_changes.contains(kFontFamily)
+        && values.value(kFontFamily) == m_defaults.value(kFontFamily)) {
+        if (!m_fontFamilies.contains(file))
+            m_fontFamilies.insert(file, QFontDatabase::applicationFontFamilies(
+                                            QFontDatabase::addApplicationFont(file)).value(0));
+        if (!m_fontFamilies.value(file).isEmpty())
+            values.insert(kFontFamily, m_fontFamilies.value(file));
+    }
     return values;
+}
+
+QString ThemeDocument::id() const
+{
+    if (m_file.isEmpty())
+        return {};
+    const QFileInfo fi(m_file);
+    return fi.fileName() == kFolderFile ? fi.dir().dirName() : fi.completeBaseName();
+}
+
+QString ThemeDocument::fontFile() const
+{
+    return m_changes.value(kFontFile).toString();
+}
+
+QString ThemeDocument::stagedFont() const
+{
+    const QString name = fontFile();
+    return !name.isEmpty() && QFileInfo::exists(m_stage.filePath(name)) ? m_stage.filePath(name) : QString();
+}
+
+QStringList ThemeDocument::iconNames() const
+{
+    QStringList names;
+    for (const QFileInfo &fi : QDir(kIconDir).entryInfoList({QStringLiteral("*.svg")}, QDir::Files, QDir::Name))
+        names.append(fi.completeBaseName());
+    return names;
+}
+
+QStringList ThemeDocument::ownIcons() const
+{
+    QStringList names;
+    for (const QFileInfo &fi : QDir(m_stage.filePath(QStringLiteral("icons")))
+                                   .entryInfoList({QStringLiteral("*.svg")}, QDir::Files, QDir::Name))
+        names.append(fi.completeBaseName());
+    return names;
+}
+
+QStringList ThemeDocument::iconDirs() const
+{
+    QStringList base = m_themes->iconDirsOf(m_base);
+    if (base.isEmpty())
+        base = m_themes->iconDirsOf(kUserPrefix + m_base);
+    return QStringList{m_stage.filePath(QStringLiteral("icons"))} + base;
+}
+
+void ThemeDocument::stage(const QString &folder)
+{
+    QDir(m_stage.path()).removeRecursively();
+    QDir().mkpath(m_stage.filePath(QStringLiteral("icons")));
+    if (folder.isEmpty())
+        return;
+    if (!fontFile().isEmpty())
+        QFile::copy(QDir(folder).filePath(fontFile()), m_stage.filePath(fontFile()));
+    for (const QFileInfo &fi : QDir(folder + QStringLiteral("/icons")).entryInfoList({QStringLiteral("*.svg")}, QDir::Files))
+        QFile::copy(fi.filePath(), m_stage.filePath(QStringLiteral("icons/") + fi.fileName()));
+}
+
+QString ThemeDocument::setFontFile(const QUrl &url)
+{
+    const QString path = url.toLocalFile();
+    const QFileInfo fi(path);
+    const QString suffix = fi.suffix().toLower();
+    if (suffix != QLatin1String("ttf") && suffix != QLatin1String("otf"))
+        return tr("Musica takes .ttf and .otf fonts");
+    if (QFontDatabase::applicationFontFamilies(QFontDatabase::addApplicationFont(path)).isEmpty())
+        return tr("%1 isn't a font Musica can use").arg(fi.fileName());
+    if (const QString old = stagedFont(); !old.isEmpty())
+        QFile::remove(old);
+    if (!replaceFile(path, m_stage.filePath(fi.fileName())))
+        return tr("couldn't copy %1").arg(fi.fileName());
+    m_fontFamilies.remove(m_stage.filePath(fi.fileName())); // a new file by an old name
+    m_changes.insert(kFontFile, fi.fileName());
+    m_extraSection.insert(kFontFile, QStringLiteral("fonts"));
+    touch();
+    return {};
+}
+
+void ThemeDocument::resetFontFile()
+{
+    if (const QString old = stagedFont(); !old.isEmpty())
+        QFile::remove(old);
+    if (m_changes.remove(kFontFile))
+        touch();
+}
+
+QString ThemeDocument::setIcon(const QString &name, const QUrl &url)
+{
+    if (!iconNames().contains(name))
+        return tr("Musica has no icon called “%1”").arg(name);
+    const QString path = url.toLocalFile();
+    if (!QSvgRenderer(path).isValid())
+        return tr("%1 isn't an SVG picture").arg(QFileInfo(path).fileName());
+    if (!replaceFile(path, m_stage.filePath(QStringLiteral("icons/%1.svg").arg(name))))
+        return tr("couldn't copy %1").arg(QFileInfo(path).fileName());
+    touch();
+    return {};
+}
+
+void ThemeDocument::resetIcon(const QString &name)
+{
+    if (QFile::remove(m_stage.filePath(QStringLiteral("icons/%1.svg").arg(name))))
+        touch();
+}
+
+QString ThemeDocument::writeAssets(const QString &folder)
+{
+    const QDir dir(folder);
+    QDir().mkpath(dir.filePath(QStringLiteral("icons")));
+    const QStringList own = ownIcons();
+    for (const QFileInfo &fi : QDir(dir.filePath(QStringLiteral("icons"))).entryInfoList({QStringLiteral("*.svg")}, QDir::Files))
+        if (!own.contains(fi.completeBaseName()))
+            QFile::remove(fi.filePath()); // reset in the editor
+    for (const QString &name : own)
+        if (!replaceFile(m_stage.filePath(QStringLiteral("icons/%1.svg").arg(name)),
+                         dir.filePath(QStringLiteral("icons/%1.svg").arg(name))))
+            return tr("couldn't copy the icon “%1” into %2").arg(name, folder);
+
+    if (!m_savedFont.isEmpty() && m_savedFont != fontFile())
+        QFile::remove(dir.filePath(m_savedFont)); // replaced or reset
+    if (const QString font = stagedFont(); !font.isEmpty() && !replaceFile(font, dir.filePath(fontFile())))
+        return tr("couldn't copy the font into %1").arg(folder);
+    m_savedFont = fontFile();
+    return {};
 }
 
 QVariantMap ThemeDocument::contrast() const
@@ -220,6 +372,8 @@ void ThemeDocument::newTheme(const QString &baseId)
     m_description.clear();
     m_changes.clear();
     m_extraSection.clear();
+    m_savedFont.clear();
+    stage();
     if (!m_file.isEmpty()) {
         m_file.clear();
         emit fileChanged();
@@ -270,6 +424,8 @@ QString ThemeDocument::open(const QString &themeId)
         }
     }
     m_file = file;
+    m_savedFont = fontFile();
+    stage(QFileInfo(file).fileName() == kFolderFile ? QFileInfo(file).path() : QString());
     emit fileChanged();
     setModified(false);
     emit changed();
@@ -397,6 +553,18 @@ QByteArray ThemeDocument::serialize() const
 QString ThemeDocument::save()
 {
     QString file = m_file;
+    // A theme with its own font or icons is a folder: theme.json and its files.
+    // A one-file theme that gets some becomes one, under the same id.
+    const bool hasFiles = !ownIcons().isEmpty() || !stagedFont().isEmpty();
+    const bool wasFolder = QFileInfo(file).fileName() == kFolderFile;
+    QString oldFile; // the one-file theme the folder replaces
+    if (!file.isEmpty() && hasFiles && !wasFolder) {
+        const QString folder = m_themes->folder() + QLatin1Char('/') + QFileInfo(file).completeBaseName();
+        if (QFileInfo::exists(folder))
+            return tr("can't make %1 a folder theme: %2 is already there").arg(QFileInfo(file).fileName(), folder);
+        oldFile = file;
+        file = folder + QLatin1Char('/') + kFolderFile;
+    }
     if (file.isEmpty()) {
         const QString name = m_name.trimmed();
         static const QRegularExpression bad(QStringLiteral("[/\\\\:*?\"<>|]"));
@@ -408,10 +576,18 @@ QString ThemeDocument::save()
         file = m_themes->folder() + QLatin1Char('/') + name + QStringLiteral(".json");
         if (QFileInfo::exists(file) || QFileInfo::exists(m_themes->folder() + QLatin1Char('/') + name))
             return tr("there's already a theme called “%1”").arg(name);
+        if (hasFiles)
+            file = m_themes->folder() + QLatin1Char('/') + name + QLatin1Char('/') + kFolderFile;
+    }
+    if (QFileInfo(file).fileName() == kFolderFile) {
+        if (const QString error = writeAssets(QFileInfo(file).path()); !error.isEmpty())
+            return error;
     }
     QSaveFile f(file);
     if (!f.open(QIODevice::WriteOnly) || f.write(serialize()) < 0 || !f.commit())
         return tr("couldn't save %1: %2").arg(file, f.errorString());
+    if (!oldFile.isEmpty())
+        QFile::remove(oldFile); // now the folder's theme.json
     if (file != m_file) {
         m_file = file;
         emit fileChanged();

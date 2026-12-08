@@ -5,7 +5,7 @@
 #include <QDirIterator>
 #include <QFont>
 #include <QFontDatabase>
-#include <QGuiApplication>
+#include <QApplication>
 #include <QIcon>
 #include <QQmlApplicationEngine>
 #include <QQuickView>
@@ -26,7 +26,10 @@ Themes *themesOf(QQmlEngine *engine, QJSEngine *)
 
 int main(int argc, char *argv[])
 {
-    QGuiApplication app(argc, argv);
+    // QApplication, not QGuiApplication: the system's own file dialogs (KDE's,
+    // GTK's, Windows', macOS') need widgets; without them Qt Quick falls back
+    // to its own, which can't show hidden folders like ~/.local.
+    QApplication app(argc, argv);
     // Musica's name, so Paths finds Musica's folders: its themes folder, and
     // its settings for the theme the creator itself is drawn in.
     QGuiApplication::setApplicationName(QStringLiteral("Musica"));
@@ -57,7 +60,7 @@ int main(int argc, char *argv[])
     // The preview: the theme being edited, in a QML engine of its own, shown
     // inside the editor's window (Main.qml's WindowContainer).
     Themes previewThemes;
-    const auto updatePreview = [&] { previewThemes.show(document.values()); };
+    const auto updatePreview = [&] { previewThemes.show(document.values(), document.iconDirs()); };
     updatePreview();
     QObject::connect(&document, &ThemeDocument::changed, &previewThemes, updatePreview);
 
@@ -79,6 +82,8 @@ int main(int argc, char *argv[])
     QQmlApplicationEngine engine;
     engine.setProperty("musicaThemes", QVariant::fromValue(&look));
     engine.addImageProvider(QStringLiteral("icon"), new IconProvider(&look)); // engine owns it
+    // The edited theme's icons, for the icons page: image://themeicon/<name>?<Document.revision>
+    engine.addImageProvider(QStringLiteral("themeicon"), new IconProvider(&previewThemes));
     engine.setInitialProperties({{QStringLiteral("previewWindow"), QVariant::fromValue(static_cast<QQuickWindow *>(&preview))}});
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app,
                      [] { QCoreApplication::exit(EXIT_FAILURE); }, Qt::QueuedConnection);

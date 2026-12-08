@@ -2,6 +2,8 @@
 
 #include <QJsonValue>
 #include <QObject>
+#include <QTemporaryDir>
+#include <QUrl>
 #include <QStringList>
 #include <QVariantList>
 #include <QVariantMap>
@@ -38,6 +40,16 @@ class ThemeDocument : public QObject
     /// for text, 3 for icons and bars). Only colours this theme changes are
     /// listed, so a copy of a built-in theme starts with no warnings.
     Q_PROPERTY(QVariantMap contrast READ contrast NOTIFY changed)
+    /// The id other themes extend this one by (its file or folder name); ""
+    /// until saved.
+    Q_PROPERTY(QString id READ id NOTIFY fileChanged)
+    /// The theme's own font file's name ("" when it has none), and its family.
+    Q_PROPERTY(QString fontFile READ fontFile NOTIFY changed)
+    /// Musica's icons, by name; the ones this theme replaces with its own.
+    Q_PROPERTY(QStringList iconNames READ iconNames CONSTANT)
+    Q_PROPERTY(QStringList ownIcons READ ownIcons NOTIFY changed)
+    /// Goes up with every change: for image URLs that must be read again.
+    Q_PROPERTY(int revision READ revision NOTIFY changed)
 
 public:
     explicit ThemeDocument(Themes *themes, QObject *parent = nullptr);
@@ -56,6 +68,13 @@ public:
     QStringList changedKeys() const { return m_changes.keys(); }
     QVariantList sections() const { return m_sections; }
     QVariantMap contrast() const;
+    QString id() const;
+    QString fontFile() const;
+    QStringList iconNames() const;
+    QStringList ownIcons() const;
+    int revision() const { return m_revision; }
+    /// Where the preview takes icons from: this theme's own, then its base's.
+    QStringList iconDirs() const;
 
     /// Starts a new, unsaved theme extending `baseId` (a theme id from
     /// Themes.themes: "dark", "user/mine", …).
@@ -74,6 +93,15 @@ public:
     /// The value as it's written in the file, for a text field ("#ff8800", "12").
     Q_INVOKABLE QString text(const QString &key) const;
 
+    /// Gives the theme its own font: `file` (.ttf or .otf) is copied into the
+    /// theme's folder when it's saved. Returns "" or an error.
+    Q_INVOKABLE QString setFontFile(const QUrl &file);
+    Q_INVOKABLE void resetFontFile();
+    /// Replaces Musica's icon `name` with `file` (an SVG, drawn as it is).
+    /// Returns "" or an error.
+    Q_INVOKABLE QString setIcon(const QString &name, const QUrl &file);
+    Q_INVOKABLE void resetIcon(const QString &name);
+
 signals:
     void changed();
     void fileChanged();
@@ -87,6 +115,12 @@ private:
     /// `value` as Musica reads it from JSON for `key` (QColor, double, …), or invalid.
     QVariant toValue(const QString &key, const QJsonValue &value) const;
     QByteArray serialize() const;
+    /// Empties the staging folder, or fills it with `folder`'s font and icons.
+    void stage(const QString &folder = {});
+    QString stagedFont() const;
+    /// Copies the staged font and icons into `folder`, removing what's no
+    /// longer used. Returns "" or an error.
+    QString writeAssets(const QString &folder);
 
     Themes *m_themes;
     QVariantMap m_defaults;  ///< the dark theme: every key, with its type
@@ -100,4 +134,10 @@ private:
     QVariantMap m_changes;  ///< key → value as written in the file (QJsonValue's variant)
     /// Sections of the opened file that Musica doesn't know, kept as they were.
     QHash<QString, QString> m_extraSection; ///< key → section, for keys not in dark.json
+    /// The theme's own files (font, icons/) as they'll be saved: a copy of
+    /// its folder's, with the changes made since.
+    QTemporaryDir m_stage;
+    int m_revision = 0;
+    QString m_savedFont; ///< the font file the saved theme has, to remove when replaced
+    mutable QHash<QString, QString> m_fontFamilies; ///< font file → its family
 };
