@@ -24,7 +24,16 @@ git submodule update --init
 cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
 cmake --build build
 ./build/musica-theme-creator
+# against a Musica checkout with unpushed changes:
+cmake -B build -G Ninja -DMUSICA_SOURCE_DIR=/path/to/musica
 ```
+
+## Layout
+- `src/` — entry point (`main.cpp`), the theme being edited (`ThemeDocument`)
+- `creator/` — the creator's QML (module `Musica`, like Musica's, so Musica's
+  QML and theme files keep their paths); Musica's shared QML is listed in
+  `CMakeLists.txt` (`musica_qml`)
+- `third_party/musica` — Musica (submodule)
 
 ## CONTRIBUTING.md: read it, especially "AI usage"
 **LOOK VERY CAREFULLY at what `CONTRIBUTING.md` says about AI usage before
