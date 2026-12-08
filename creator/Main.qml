@@ -7,14 +7,15 @@ import Musica.Creator
 // edit, change values as text, save. The creator is drawn in Musica's own
 // theme; the theme being edited is Document's.
 ApplicationWindow {
-    id: window
-    width: Theme.get("Creator.window.width", 1100)
-    height: Theme.get("Creator.window.height", 760)
+    id: app
+    width: Theme.get("Creator.window.width", 1500)
+    height: Theme.get("Creator.window.height", 860)
     visible: true
     title: (Document.modified ? "• " : "") + Document.name + " — " + qsTr("Musica Theme Creator")
     color: Theme.background
     font.family: Theme.fontFamily
 
+    required property var previewWindow // Preview.qml, in the preview's own QML engine
     property string message: ""
     property bool messageIsError: false
     function say(text, isError) { message = text; messageIsError = isError }
@@ -36,11 +37,12 @@ ApplicationWindow {
 
             Dropdown {
                 id: picker
-                model: window.themeNames
-                displayText: qsTr("start or open…")
+                width: Theme.get("Creator.open.width", 420)
+                model: app.themeNames
+                displayText: qsTr("start a theme, or open one")
                 onActivated: index => {
                     const error = Document.open(Themes.themes[index].id)
-                    window.say(error ? error : "", error !== "")
+                    app.say(error ? error : "", error !== "")
                 }
             }
             PillButton {
@@ -49,7 +51,7 @@ ApplicationWindow {
                 enabled: Document.modified || Document.file === ""
                 onClicked: {
                     const error = Document.save()
-                    window.say(error ? error : qsTr("saved in %1").arg(Document.file), error !== "")
+                    app.say(error ? error : qsTr("saved in %1").arg(Document.file), error !== "")
                 }
             }
         }
@@ -62,7 +64,6 @@ ApplicationWindow {
                     { label: qsTr("name"), prop: "name" },
                     { label: qsTr("author"), prop: "author" },
                     { label: qsTr("description"), prop: "description" },
-                    { label: qsTr("based on"), prop: "base" },
                 ]
                 delegate: TextField {
                     required property var modelData
@@ -83,15 +84,25 @@ ApplicationWindow {
                     onEditingFinished: Document[modelData.prop] = text
                 }
             }
+
+            Dropdown { // the theme this one builds on
+                width: Theme.get("Creator.metaField.width", 230)
+                // Every theme but this one, by the name "extends" uses.
+                readonly property var bases: Themes.themes.map(t => t.id.replace(/^user\//, ""))
+                                                          .filter(id => id !== Document.name || Document.file === "")
+                model: bases.map(id => Themes.themes.find(t => t.id.replace(/^user\//, "") === id).name)
+                displayText: qsTr("based on %1").arg(Document.base)
+                onActivated: index => Document.base = bases[index]
+            }
         }
 
         Text {
             x: Theme.pageMargin
             width: parent.width - 2 * Theme.pageMargin
-            text: window.message !== "" ? window.message
+            text: app.message !== "" ? app.message
                   : Document.file !== "" ? qsTr("editing %1").arg(Document.file)
                   : qsTr("not saved yet: it goes in Musica's themes folder as “%1.json”").arg(Document.name)
-            color: window.messageIsError ? Theme.errorText : Theme.textSecondary
+            color: app.messageIsError ? Theme.errorText : Theme.textSecondary
             elide: Text.ElideMiddle
             font.family: Theme.fontFamily
             font.pixelSize: Theme.fontBody
@@ -100,51 +111,80 @@ ApplicationWindow {
         Rectangle { width: parent.width; height: Theme.get("Creator.divider.height", 1); color: Theme.divider }
     }
 
-    ListView {
+    TabSwitch {
+        id: pages
         anchors.top: topArea.bottom
+        anchors.topMargin: Theme.get("Creator.pages.top", 16)
+        x: Theme.pageMargin
+        labels: [qsTr("colours"), qsTr("everything else")]
+    }
+
+    Item {
+        id: editor
+        anchors.top: pages.bottom
+        anchors.topMargin: Theme.get("Creator.pages.gap", 8)
         anchors.bottom: parent.bottom
-        width: parent.width
-        clip: true
-        boundsBehavior: Flickable.StopAtBounds
-        ScrollBar.vertical: ScrollBar {}
-        // Every key, under its section's name; then the details this theme sets.
-        model: {
-            const rows = []
-            for (const s of Document.sections) {
-                if (s.keys.length === 0)
-                    continue
-                rows.push({ heading: s.name })
-                for (const k of s.keys)
-                    rows.push({ key: k })
-            }
-            const details = Document.changedKeys.filter(k => k.indexOf(".") >= 0)
-            if (details.length > 0) {
-                rows.push({ heading: "details" })
-                for (const k of details)
-                    rows.push({ key: k })
-            }
-            return rows
+        width: parent.width * Theme.get("Creator.editor.share", 0.5)
+
+        ColoursPage {
+            anchors.fill: parent
+            visible: pages.currentIndex === 0
         }
-        delegate: Loader {
-            required property var modelData
-            width: ListView.view.width
-            sourceComponent: modelData.heading !== undefined ? heading : value
-            Component {
-                id: heading
-                Text {
-                    leftPadding: Theme.pageMargin
-                    topPadding: Theme.get("Creator.heading.top", 24)
-                    bottomPadding: Theme.get("Creator.heading.bottom", 8)
-                    text: modelData.heading
-                    color: Theme.textPrimary
-                    font.family: Theme.fontFamily
-                    font.pixelSize: Theme.fontSection
+
+        ListView {
+            anchors.fill: parent
+            visible: pages.currentIndex === 1
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: ScrollBar {}
+            // Every key, under its section's name; then the details this theme sets.
+            model: {
+                const rows = []
+                for (const s of Document.sections) {
+                    if (s.keys.length === 0 || s.name === "colors") // colours have their own page
+                        continue
+                    rows.push({ heading: s.name })
+                    for (const k of s.keys)
+                        rows.push({ key: k })
+                }
+                const details = Document.changedKeys.filter(k => k.indexOf(".") >= 0)
+                if (details.length > 0) {
+                    rows.push({ heading: "details" })
+                    for (const k of details)
+                        rows.push({ key: k })
+                }
+                return rows
+            }
+            delegate: Loader {
+                required property var modelData
+                width: ListView.view.width
+                sourceComponent: modelData.heading !== undefined ? heading : value
+                Component {
+                    id: heading
+                    Text {
+                        leftPadding: Theme.pageMargin
+                        topPadding: Theme.get("Creator.heading.top", 24)
+                        bottomPadding: Theme.get("Creator.heading.bottom", 8)
+                        text: modelData.heading
+                        color: Theme.textPrimary
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.fontSection
+                    }
+                }
+                Component {
+                    id: value
+                    ValueRow { key: modelData.key }
                 }
             }
-            Component {
-                id: value
-                ValueRow { key: modelData.key }
-            }
         }
+    }
+
+    WindowContainer { // the preview: the theme being edited
+        anchors.top: topArea.bottom
+        anchors.bottom: parent.bottom
+        anchors.left: editor.right
+        anchors.right: parent.right
+        anchors.margins: Theme.get("Creator.preview.margin", 24)
+        window: app.previewWindow
     }
 }

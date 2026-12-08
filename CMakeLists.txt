@@ -36,6 +36,8 @@ target_include_directories(musica-theme-creator PRIVATE "${M}" "${CMAKE_CURRENT_
 set(musica_qml
     ui/Theme.qml
     ui/IconButton.qml
+    ui/TabSwitch.qml
+    ui/CoverArt.qml
     ui/Dropdown.qml
     ui/OptionRow.qml
     ui/OptionSlider.qml
@@ -53,6 +55,11 @@ set(creator_qml
     creator/Main.qml
     creator/PillButton.qml
     creator/ValueRow.qml
+    creator/ColourPicker.qml
+    creator/ColourRow.qml
+    creator/ColoursPage.qml
+    creator/Preview.qml
+    creator/Checkerboard.qml
 )
 list(APPEND qml_files ${creator_qml})
 
