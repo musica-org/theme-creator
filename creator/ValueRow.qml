@@ -2,9 +2,9 @@ import QtQuick
 import QtQuick.Controls.Basic
 import Musica.Creator
 
-// One value of the theme: its key, a swatch for colours, a field to change it,
-// and "reset" when the theme changes it. Step 1's plain editor: the sections
-// get their own controls (colour picker, sliders, …) in the next steps.
+// One value of the theme as text: its key, a field to change it, and "reset"
+// when the theme changes it. For the details on the sizes page, until the
+// advanced page (step 4) gives them a list of their own.
 Item {
     id: row
     required property string key

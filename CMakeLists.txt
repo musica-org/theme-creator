@@ -6,7 +6,7 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Quick Svg)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Quick Svg Widgets)
 qt_standard_project_setup(REQUIRES 6.5)
 qt_policy(SET QTP0004 NEW)
 
@@ -60,6 +60,13 @@ set(creator_qml
     creator/ColoursPage.qml
     creator/Preview.qml
     creator/Checkerboard.qml
+    creator/NumberRow.qml
+    creator/NumberPage.qml
+    creator/FontPage.qml
+    creator/IconsPage.qml
+    creator/ShapesPage.qml
+    creator/SizesPage.qml
+    creator/EffectsPage.qml
 )
 list(APPEND qml_files ${creator_qml})
 
@@ -82,7 +89,7 @@ qt_add_qml_module(musica-theme-creator
     RESOURCES ${resources}
 )
 
-target_link_libraries(musica-theme-creator PRIVATE Qt6::Quick Qt6::Svg)
+target_link_libraries(musica-theme-creator PRIVATE Qt6::Quick Qt6::Svg Qt6::Widgets)
 target_compile_definitions(musica-theme-creator PRIVATE PROJECT_VERSION="${PROJECT_VERSION}")
 
 set_target_properties(musica-theme-creator PROPERTIES

@@ -86,10 +86,10 @@ ApplicationWindow {
             }
 
             Dropdown { // the theme this one builds on
-                width: Theme.get("Creator.metaField.width", 230)
+                width: Theme.get("Creator.baseField.width", 320)
                 // Every theme but this one, by the name "extends" uses.
                 readonly property var bases: Themes.themes.map(t => t.id.replace(/^user\//, ""))
-                                                          .filter(id => id !== Document.name || Document.file === "")
+                                                          .filter(id => id !== Document.id)
                 model: bases.map(id => Themes.themes.find(t => t.id.replace(/^user\//, "") === id).name)
                 displayText: qsTr("based on %1").arg(Document.base)
                 onActivated: index => Document.base = bases[index]
@@ -116,7 +116,8 @@ ApplicationWindow {
         anchors.top: topArea.bottom
         anchors.topMargin: Theme.get("Creator.pages.top", 16)
         x: Theme.pageMargin
-        labels: [qsTr("colours"), qsTr("everything else")]
+        width: Theme.get("Creator.pages.width", 720)
+        labels: [qsTr("colours"), qsTr("font"), qsTr("icons"), qsTr("shapes"), qsTr("sizes"), qsTr("effects")]
     }
 
     Item {
@@ -126,57 +127,12 @@ ApplicationWindow {
         anchors.bottom: parent.bottom
         width: parent.width * Theme.get("Creator.editor.share", 0.5)
 
-        ColoursPage {
-            anchors.fill: parent
-            visible: pages.currentIndex === 0
-        }
-
-        ListView {
-            anchors.fill: parent
-            visible: pages.currentIndex === 1
-            clip: true
-            boundsBehavior: Flickable.StopAtBounds
-            ScrollBar.vertical: ScrollBar {}
-            // Every key, under its section's name; then the details this theme sets.
-            model: {
-                const rows = []
-                for (const s of Document.sections) {
-                    if (s.keys.length === 0 || s.name === "colors") // colours have their own page
-                        continue
-                    rows.push({ heading: s.name })
-                    for (const k of s.keys)
-                        rows.push({ key: k })
-                }
-                const details = Document.changedKeys.filter(k => k.indexOf(".") >= 0)
-                if (details.length > 0) {
-                    rows.push({ heading: "details" })
-                    for (const k of details)
-                        rows.push({ key: k })
-                }
-                return rows
-            }
-            delegate: Loader {
-                required property var modelData
-                width: ListView.view.width
-                sourceComponent: modelData.heading !== undefined ? heading : value
-                Component {
-                    id: heading
-                    Text {
-                        leftPadding: Theme.pageMargin
-                        topPadding: Theme.get("Creator.heading.top", 24)
-                        bottomPadding: Theme.get("Creator.heading.bottom", 8)
-                        text: modelData.heading
-                        color: Theme.textPrimary
-                        font.family: Theme.fontFamily
-                        font.pixelSize: Theme.fontSection
-                    }
-                }
-                Component {
-                    id: value
-                    ValueRow { key: modelData.key }
-                }
-            }
-        }
+        ColoursPage { anchors.fill: parent; visible: pages.currentIndex === 0 }
+        FontPage { anchors.fill: parent; visible: pages.currentIndex === 1 }
+        IconsPage { anchors.fill: parent; visible: pages.currentIndex === 2 }
+        ShapesPage { anchors.fill: parent; visible: pages.currentIndex === 3 }
+        SizesPage { anchors.fill: parent; visible: pages.currentIndex === 4 }
+        EffectsPage { anchors.fill: parent; visible: pages.currentIndex === 5 }
     }
 
     WindowContainer { // the preview: the theme being edited
