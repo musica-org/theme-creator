@@ -8,6 +8,21 @@
 #include <QGuiApplication>
 #include <QIcon>
 #include <QQmlApplicationEngine>
+#include <QQuickView>
+
+namespace {
+
+// The `Themes` singleton of each QML engine: the creator's own look, or the
+// preview's (the theme being edited). Theme.qml reads it as Musica.Core's
+// Themes, as in Musica.
+Themes *themesOf(QQmlEngine *engine, QJSEngine *)
+{
+    auto *themes = engine->property("musicaThemes").value<Themes *>();
+    QJSEngine::setObjectOwnership(themes, QJSEngine::CppOwnership);
+    return themes;
+}
+
+} // namespace
 
 int main(int argc, char *argv[])
 {
@@ -26,15 +41,45 @@ int main(int argc, char *argv[])
         QFontDatabase::addApplicationFont(fonts.next());
     QGuiApplication::setFont(QFont(QStringLiteral("Neutral Sans")));
 
-    // The creator is drawn in the theme Musica uses; the theme being edited
-    // is ThemeDocument's.
-    Themes themes;
-    qmlRegisterSingletonInstance("Musica.Core", 1, 0, "Themes", &themes);
-    ThemeDocument document(&themes);
-    qmlRegisterSingletonInstance("Musica.Creator", 1, 0, "Document", &document);
+    // The creator's own look: Musica's theme when it's a built-in one, dark
+    // otherwise, so a theme being made (white on white…) can't make the
+    // editor unreadable.
+    Themes look;
+    bool builtIn = false;
+    for (const QVariant &t : look.themes())
+        if (t.toMap().value(QStringLiteral("id")) == look.current())
+            builtIn = t.toMap().value(QStringLiteral("builtIn")).toBool();
+    if (!builtIn)
+        look.show(look.valuesOf(QStringLiteral("dark")));
+
+    ThemeDocument document(&look);
+
+    // The preview: the theme being edited, in a QML engine of its own, shown
+    // inside the editor's window (Main.qml's WindowContainer).
+    Themes previewThemes;
+    const auto updatePreview = [&] { previewThemes.show(document.values()); };
+    updatePreview();
+    QObject::connect(&document, &ThemeDocument::changed, &previewThemes, updatePreview);
+
+    qmlRegisterSingletonType<Themes>("Musica.Core", 1, 0, "Themes", themesOf);
+    qmlRegisterSingletonInstance("Musica.Creator", 1, 0, "Document", &document); // the editor's engine only
+
+    QQmlEngine previewEngine;
+    previewEngine.setProperty("musicaThemes", QVariant::fromValue(&previewThemes));
+    previewEngine.addImageProvider(QStringLiteral("icon"), new IconProvider(&previewThemes));
+    QQuickView preview(&previewEngine, nullptr);
+    preview.setResizeMode(QQuickView::SizeRootObjectToView);
+    // Outside the preview's rounded corners: the editor's own background
+    // (a native child window can't be see-through everywhere).
+    const auto previewBackdrop = [&] { preview.setColor(look.values().value(QStringLiteral("background")).value<QColor>()); };
+    previewBackdrop();
+    QObject::connect(&look, &Themes::valuesChanged, &preview, previewBackdrop);
+    preview.loadFromModule("Musica", "Preview");
 
     QQmlApplicationEngine engine;
-    engine.addImageProvider(QStringLiteral("icon"), new IconProvider(&themes)); // engine owns it
+    engine.setProperty("musicaThemes", QVariant::fromValue(&look));
+    engine.addImageProvider(QStringLiteral("icon"), new IconProvider(&look)); // engine owns it
+    engine.setInitialProperties({{QStringLiteral("previewWindow"), QVariant::fromValue(static_cast<QQuickWindow *>(&preview))}});
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app,
                      [] { QCoreApplication::exit(EXIT_FAILURE); }, Qt::QueuedConnection);
     engine.loadFromModule("Musica", "Main");
