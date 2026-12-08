@@ -91,7 +91,8 @@ Each step ends with something usable and committed:
    (on the colours the theme changes) and the preview (second engine, sample
    screens); the editor keeps a built-in theme, so no theme can make it
    unreadable.
-3. **Font, icons, shapes, effects and motion**; folder themes.
+3. *(done)* **Font, icons, shapes, effects and motion**; folder themes (a
+   theme with its own font or icons saves as a folder).
 4. **Advanced**: `details.json`, the searchable list.
 5. **Undo/redo, checks, packaging** (a Windows zip from CI and a Linux
    tarball, as Musica's; launcher entry and icon on Linux), a first release,
